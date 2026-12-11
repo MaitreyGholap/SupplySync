@@ -17,7 +17,7 @@ try {
   console.log(`Model: ${result.model}, products: ${result.products}`);
   if (summary) {
     const gain = (1 - summary.mae / summary.baseline) * 100;
-    console.log(`Backtest (${summary.n} products, last 90 days): MAE ${summary.mae.toFixed(2)} vs seasonal-naive ${summary.baseline.toFixed(2)} (${gain.toFixed(1)}% better), MAPE ${summary.mape.toFixed(1)}%`);
+    console.log(`Backtest (${summary.n} products, last 180 days): MAE ${summary.mae.toFixed(2)} vs seasonal-naive ${summary.baseline.toFixed(2)} (${gain.toFixed(1)}% better), MAPE ${summary.mape.toFixed(1)}%`);
   }
   const alerts = await runAlertEngine();
   console.log(`Alerts: ${alerts.active} active, ${alerts.created} new, ${alerts.resolved} resolved`);
