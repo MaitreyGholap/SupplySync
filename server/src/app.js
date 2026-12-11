@@ -11,6 +11,7 @@ import supplierRoutes from './routes/suppliers.js';
 import purchaseOrderRoutes from './routes/purchaseOrders.js';
 import alertRoutes from './routes/alerts.js';
 import forecastRoutes from './routes/forecasts.js';
+import { dashboardRouter, analyticsRouter } from './routes/dashboard.js';
 
 export function createApp() {
   const app = express();
@@ -28,6 +29,8 @@ export function createApp() {
   app.use('/api/purchase-orders', purchaseOrderRoutes);
   app.use('/api/alerts', alertRoutes);
   app.use('/api/forecasts', forecastRoutes);
+  app.use('/api/dashboard', dashboardRouter);
+  app.use('/api/analytics', analyticsRouter);
 
   app.use(notFound);
   app.use(errorHandler);
