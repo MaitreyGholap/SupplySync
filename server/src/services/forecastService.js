@@ -72,7 +72,7 @@ async function callMlService({ mlUrl, fetchImpl, series, horizonDays, backtestDa
  * Forecasts every product and stores one Forecast document per product.
  * Uses the Python service when reachable, otherwise a 28-day moving average.
  */
-export async function runForecasts({ mlUrl = env.mlUrl, fetchImpl = fetch, now = new Date(), horizonDays = 90, backtestDays = 90, log = () => {} } = {}) {
+export async function runForecasts({ mlUrl = env.mlUrl, fetchImpl = fetch, now = new Date(), horizonDays = 180, backtestDays = 180, log = () => {} } = {}) {
   const products = await Product.find({}, { _id: 1 }).lean();
   const { history, end } = await loadDemandHistory(now);
   const series = products.map((p) => ({ product_id: String(p._id), history: history.get(String(p._id)) ?? [] }));

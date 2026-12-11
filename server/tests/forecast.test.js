@@ -24,7 +24,7 @@ describe('runForecasts', () => {
     const f = await Forecast.findOne({ product: product._id });
     expect(f.model).toBe('moving-average');
     expect(f.avgDailyDemand).toBeCloseTo(10, 0);
-    expect(f.horizon).toHaveLength(90);
+    expect(f.horizon).toHaveLength(180);
   });
 
   it('forecasts a product with no history using fallback', async () => {
@@ -32,7 +32,7 @@ describe('runForecasts', () => {
     await runForecasts({ mlUrl: '', now });
     const f = await Forecast.findOne({ product: product._id });
     expect(f.avgDailyDemand).toBe(0);
-    expect(f.horizon).toHaveLength(90);
+    expect(f.horizon).toHaveLength(180);
   });
 
   it('stores ML results when the service answers', async () => {
@@ -41,7 +41,7 @@ describe('runForecasts', () => {
     let sent;
     const fetchImpl = async (url, init) => {
       sent = JSON.parse(init.body);
-      const horizon = Array.from({ length: 90 }, (_, i) => ({
+      const horizon = Array.from({ length: 180 }, (_, i) => ({
         date: new Date(now.getTime() + (i + 1) * DAY).toISOString().slice(0, 10),
         predicted: 5,
       }));
