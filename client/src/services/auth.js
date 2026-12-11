@@ -1,41 +1,55 @@
-import { users } from '../data/users';
+const TOKEN_KEY = 'ss_token';
+const USER_KEY = 'ss_user';
+
+export const API_BASE = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
+
+function decodePayload(token) {
+  try {
+    const part = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+    return JSON.parse(atob(part));
+  } catch {
+    return null;
+  }
+}
 
 export const authService = {
   login: async (email, password) => {
-    await new Promise((r) => setTimeout(r, 600));
-    const user = users.find((u) => u.email === email && u.password === password);
-    if (!user) throw new Error('Invalid email or password');
-    const { password: _, ...safeUser } = user;
-    const token = btoa(JSON.stringify({ id: user.id, role: user.role, exp: Date.now() + 86400000 }));
-    localStorage.setItem('ss_token', token);
-    localStorage.setItem('ss_user', JSON.stringify(safeUser));
-    return safeUser;
+    let res;
+    try {
+      res = await fetch(`${API_BASE}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password }),
+      });
+    } catch {
+      throw new Error('Cannot reach the SupplySync server. Is it running?');
+    }
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(body.error || 'Login failed');
+    localStorage.setItem(TOKEN_KEY, body.token);
+    localStorage.setItem(USER_KEY, JSON.stringify(body.user));
+    return body.user;
   },
 
   logout: () => {
-    localStorage.removeItem('ss_token');
-    localStorage.removeItem('ss_user');
+    localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(USER_KEY);
   },
 
   getUser: () => {
     try {
-      const raw = localStorage.getItem('ss_user');
+      const raw = localStorage.getItem(USER_KEY);
       return raw ? JSON.parse(raw) : null;
     } catch {
       return null;
     }
   },
 
-  getToken: () => localStorage.getItem('ss_token'),
+  getToken: () => localStorage.getItem(TOKEN_KEY),
 
   isAuthenticated: () => {
-    const token = localStorage.getItem('ss_token');
-    if (!token) return false;
-    try {
-      const payload = JSON.parse(atob(token));
-      return payload.exp > Date.now();
-    } catch {
-      return false;
-    }
+    const token = localStorage.getItem(TOKEN_KEY);
+    const payload = token && decodePayload(token);
+    return Boolean(payload?.exp && payload.exp * 1000 > Date.now());
   },
 };
