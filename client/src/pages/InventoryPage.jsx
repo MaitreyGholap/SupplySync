@@ -48,7 +48,8 @@ export default function InventoryPage() {
   const handleSave = async (productData) => {
     try {
       if (editingProduct) {
-        await api.updateProduct(editingProduct.id, productData);
+        // expectedQuantity lets the server refuse an edit made on stale stock.
+        await api.updateProduct(editingProduct.id, { ...productData, expectedQuantity: editingProduct.quantity });
       } else {
         await api.addProduct(productData);
       }

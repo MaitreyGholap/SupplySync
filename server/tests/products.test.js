@@ -106,3 +106,30 @@ describe('products API', () => {
     expect(res.status).toBe(404);
   });
 });
+
+describe('review fixes: stock changes go through the ledger', () => {
+  it('editing quantity records an adjust movement', async () => {
+    const product = await makeProduct({ quantity: 30 });
+    const res = await request(app).put(`/api/products/${product.id}`).set(auth()).send({ quantity: 25, expectedQuantity: 30 });
+    expect(res.status).toBe(200);
+    expect(res.body.quantity).toBe(25);
+    const m = await StockMovement.findOne({ product: product._id });
+    expect(m).toMatchObject({ type: 'adjust', quantity: -5 });
+  });
+
+  it('rejects a quantity edit based on stale stock with 409', async () => {
+    const product = await makeProduct({ quantity: 30 });
+    await Product.updateOne({ _id: product._id }, { quantity: 20 }); // someone shipped 10 meanwhile
+    const res = await request(app).put(`/api/products/${product.id}`).set(auth()).send({ quantity: 25, expectedQuantity: 30 });
+    expect(res.status).toBe(409);
+    expect((await Product.findById(product._id)).quantity).toBe(20);
+  });
+
+  it('creating a product with stock records an opening in movement', async () => {
+    const res = await request(app).post('/api/products').set(auth()).send({
+      name: 'Gear', sku: 'GEAR-1', category: 'Electronics', quantity: 12, minStock: 1, maxStock: 50, price: 10,
+    });
+    const m = await StockMovement.findOne({ product: res.body.id });
+    expect(m).toMatchObject({ type: 'in', quantity: 12 });
+  });
+});

@@ -111,3 +111,21 @@ describe('alerts API', () => {
     expect((await Alert.findOne({ key: 'b' })).isRead).toBe(true);
   });
 });
+
+describe('review fixes: alert engine', () => {
+  it('concurrent runs never fail and never duplicate', async () => {
+    const product = await makeProduct({ quantity: 0, supplier: supplier._id });
+    await forecastFor(product, 3);
+    const results = await Promise.allSettled(Array.from({ length: 10 }, () => runAlertEngine()));
+    expect(results.filter((r) => r.status === 'rejected')).toHaveLength(0);
+    expect(await Alert.countDocuments({ type: 'stockout' })).toBe(1);
+  });
+
+  it('never recommends ordering past max capacity', async () => {
+    const product = await makeProduct({ quantity: 150, minStock: 5, maxStock: 200, supplier: supplier._id });
+    await forecastFor(product, 40); // 3.75 days cover < 5-day lead
+    await runAlertEngine();
+    const alert = await Alert.findOne({ type: 'restock' });
+    expect(alert.recommendation).toContain('50 units');
+  });
+});

@@ -24,7 +24,7 @@ function productConditions(product, supplier, forecast, now) {
   const supplierName = supplier?.name ?? 'your supplier';
   const qty = product.quantity;
   const cover = avg > 0 ? qty / avg : Infinity;
-  const orderQty = Math.max(1, Math.min(product.maxStock, Math.ceil(avg * (lead + COVER_TARGET_DAYS)) - qty));
+  const orderQty = Math.max(1, Math.min(product.maxStock - qty, Math.ceil(avg * (lead + COVER_TARGET_DAYS)) - qty));
 
   if (qty === 0) {
     out.push({
@@ -121,7 +121,8 @@ export async function runAlertEngine(now = new Date()) {
     const prev = existingByKey.get(c.key);
     if (!prev) {
       created += 1;
-      return { insertOne: { document: { ...c, isRead: false, timestamp: now } } };
+      // Upsert by key: a concurrent run that inserted the same alert first just updates it.
+      return { updateOne: { filter: { key: c.key }, update: { $set: { ...c, resolvedAt: null }, $setOnInsert: { isRead: false, timestamp: now } }, upsert: true } };
     }
     const reopened = prev.resolvedAt !== null;
     const escalated = SEVERITY_RANK[c.severity] > SEVERITY_RANK[prev.severity];
@@ -134,7 +135,17 @@ export async function runAlertEngine(now = new Date()) {
   const activeKeys = new Set(conditions.map((c) => c.key));
   const stale = existing.filter((a) => a.resolvedAt === null && !activeKeys.has(a.key)).map((a) => a._id);
   if (stale.length) ops.push({ updateMany: { filter: { _id: { $in: stale } }, update: { $set: { resolvedAt: now } } } });
-  if (ops.length) await Alert.bulkWrite(ops);
+  if (ops.length) await Alert.bulkWrite(ops, { ordered: false });
 
   return { created, resolved: stale.length, active: conditions.length };
+}
+
+/** For routes whose own write already succeeded: a failed refresh is logged, never reported as the request failing. */
+export async function refreshAlerts(log = console.error) {
+  try {
+    return await runAlertEngine();
+  } catch (err) {
+    log('Alert refresh failed:', err.message);
+    return null;
+  }
 }
