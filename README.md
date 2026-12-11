@@ -110,10 +110,14 @@ cd ml && .venv/Scripts/python -m pytest -q    # forecasting service (needs requi
 
 ## Deploying
 
-- **Frontend (Vercel):** set `VITE_API_URL` to the API's public URL.
-- **API (e.g. Render, root `server/`):** `npm start`; env `MONGODB_URI`, `JWT_SECRET`, `ML_URL`, `CLIENT_ORIGIN`
-  (the Vercel URL). In Atlas → Network Access, allow the host's outbound IPs.
-- **ML service (e.g. Render, root `ml/`):** `uvicorn app.main:app --host 0.0.0.0 --port $PORT`.
+| Part | Host | Config |
+|---|---|---|
+| Frontend | Vercel project, root `client/` | `client/vercel.json` proxies `/api/*` to the API project, so no CORS or build-time URL is needed |
+| API | Vercel project, root `server/` | `server/api/index.js` runs the Express app as one serverless function; env `MONGODB_URI`, `JWT_SECRET`, `ML_URL` |
+| ML service | Render free web service | `render.yaml` blueprint (sleeps when idle; first forecast run wakes it) |
+| Database | MongoDB Atlas M0 | Network Access must allow the serverless hosts (0.0.0.0/0; access still needs the DB password over TLS) |
+
+Re-run `npm run seed` and `npm run forecast` locally (pointing at the same Atlas cluster) to reset the demo data.
 
 ## API
 
