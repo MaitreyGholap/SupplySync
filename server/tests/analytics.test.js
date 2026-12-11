@@ -101,3 +101,26 @@ describe('dashboard and analytics routes', () => {
     expect(an.body.turnoverByCategory.labels).toHaveLength(an.body.turnoverByCategory.rates.length);
   });
 });
+
+describe('review fixes: demand forecast', () => {
+  it('does not double-count backtest days inside the current month', async () => {
+    const p = await makeProduct();
+    await StockMovement.create({ product: p._id, type: 'out', quantity: 10, date: at('2026-12-05') });
+    const horizon = Array.from({ length: 200 }, (_, i) => ({ date: new Date(Date.UTC(2026, 11, 11 + i)), predicted: 1 }));
+    const backtest = Array.from({ length: 10 }, (_, i) => ({ date: new Date(Date.UTC(2026, 11, 1 + i)), actual: i === 4 ? 10 : 0, predicted: 2 }));
+    await Forecast.create({ product: p._id, model: 'test', horizon, backtest });
+    const f = await demandForecast(now);
+    expect(f.predicted[6]).toBe(31); // 10 actual (1st–10th) + 21 forecast days, backtest ignored
+  });
+
+  it('leaves past months unpredicted when a product with demand has no backtest', async () => {
+    const a = await makeProduct();
+    const b = await makeProduct();
+    const nov = Array.from({ length: 30 }, (_, i) => ({ date: new Date(Date.UTC(2026, 10, 1 + i)), actual: 1, predicted: 1 }));
+    await Forecast.create({ product: a._id, model: 'test', horizon: [], backtest: nov });
+    await Forecast.create({ product: b._id, model: 'moving-average', horizon: [], backtest: [] });
+    await StockMovement.create({ product: b._id, type: 'out', quantity: 50, date: at('2026-11-10') });
+    const f = await demandForecast(now);
+    expect(f.predicted[5]).toBeNull();
+  });
+});

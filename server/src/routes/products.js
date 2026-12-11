@@ -8,7 +8,7 @@ import PurchaseOrder from '../models/PurchaseOrder.js';
 import { validate } from '../middleware/validate.js';
 import { asyncHandler, HttpError } from '../middleware/error.js';
 import { canWrite } from '../middleware/auth.js';
-import { runAlertEngine } from '../services/alertEngine.js';
+import { refreshAlerts } from '../services/alertEngine.js';
 
 const router = Router();
 
@@ -30,7 +30,11 @@ const minBelowMax = (p) => p.minStock === undefined || p.maxStock === undefined 
 const rangeMessage = { message: 'minStock cannot be greater than maxStock', path: ['minStock'] };
 
 const createSchema = z.object(productFields).refine(minBelowMax, rangeMessage);
-const updateSchema = z.object(productFields).partial().refine(minBelowMax, rangeMessage);
+// expectedQuantity = the stock the editor saw; a quantity edit based on stale stock is refused.
+const updateSchema = z
+  .object({ ...productFields, expectedQuantity: z.coerce.number().int().min(0).optional() })
+  .partial()
+  .refine(minBelowMax, rangeMessage);
 
 const movementSchema = z.object({
   type: z.enum(['in', 'out', 'adjust']),
@@ -69,6 +73,10 @@ router.post(
   validate(createSchema),
   asyncHandler(async (req, res) => {
     const product = await Product.create(toDoc(req.body));
+    if (product.quantity > 0) {
+      await StockMovement.create({ product: product._id, type: 'in', quantity: product.quantity, date: new Date(), reference: 'Opening stock' });
+    }
+    await refreshAlerts();
     res.status(201).json(product.toJSON());
   }),
 );
@@ -78,12 +86,23 @@ router.put(
   canWrite,
   validate(updateSchema),
   asyncHandler(async (req, res) => {
+    const { quantity, expectedQuantity, ...fields } = req.body;
     const product = await findOr404(req.params.id);
-    product.set(toDoc(req.body));
+    product.set(toDoc(fields));
     if (product.minStock > product.maxStock) throw new HttpError(400, rangeMessage.message);
+
+    if (quantity !== undefined) {
+      // Conditional write: only applies if stock is still what the editor saw, then logs the change.
+      const expected = expectedQuantity ?? product.quantity;
+      const { matchedCount } = await Product.updateOne({ _id: product._id, quantity: expected }, { $set: { quantity } });
+      if (!matchedCount) throw new HttpError(409, 'Stock changed since you opened this product. Reload and try again.');
+      if (quantity !== expected) {
+        await StockMovement.create({ product: product._id, type: 'adjust', quantity: quantity - expected, date: new Date(), reference: 'Manual stock edit' });
+      }
+    }
     await product.save();
-    await runAlertEngine();
-    res.json(product.toJSON());
+    await refreshAlerts();
+    res.json((await Product.findById(product._id)).toJSON());
   }),
 );
 
@@ -131,7 +150,7 @@ router.post(
     if (!product) throw new HttpError(400, 'Not enough stock for this movement');
 
     const movement = await StockMovement.create({ product: product._id, type, quantity, reference });
-    await runAlertEngine();
+    await refreshAlerts();
     res.status(201).json({ product: product.toJSON(), movement: movement.toJSON() });
   }),
 );

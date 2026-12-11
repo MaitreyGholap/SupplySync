@@ -174,47 +174,83 @@ export async function operationalKPIs(now = new Date()) {
   };
 }
 
-// Six past months of actual demand next to the model's predictions, then six months ahead.
+// Six past months of actual demand next to the model's backtest predictions, then six months ahead.
+// Past months use backtest predictions only (made without seeing those months); the current month is
+// demand so far plus the forecast for the remaining days; future months use the forecast horizon.
 export async function demandForecast(now = new Date()) {
   const months = Array.from({ length: 12 }, (_, i) => monthStart(now, i - 6));
   const keys = months.map(monthKey);
-  const currentKey = keys[6];
   const today = utcDay(now);
 
   const [actualRows, forecasts] = await Promise.all([
     StockMovement.aggregate([
       { $match: { type: 'out', date: { $gte: months[0], $lt: today } } },
-      { $group: { _id: { $dateToString: { format: '%Y-%m', date: '$date' } }, units: { $sum: { $add: ['$quantity', '$unfulfilled'] } } } },
+      {
+        $group: {
+          _id: { product: '$product', month: { $dateToString: { format: '%Y-%m', date: '$date' } } },
+          units: { $sum: { $add: ['$quantity', '$unfulfilled'] } },
+        },
+      },
     ]),
-    Forecast.find({}, { horizon: 1, backtest: 1 }).lean(),
+    Forecast.find({}, { product: 1, horizon: 1, backtest: 1 }).lean(),
   ]);
-  const actualByMonth = new Map(actualRows.map((r) => [r._id, r.units]));
 
-  const predictedSum = new Map();
-  const coveredDays = new Map(); // month -> Set of covered days, to only plot fully forecast months
-  const add = (point) => {
-    const key = monthKey(point.date);
-    predictedSum.set(key, (predictedSum.get(key) ?? 0) + point.predicted);
-    if (!coveredDays.has(key)) coveredDays.set(key, new Set());
-    coveredDays.get(key).add(point.date.getUTCDate());
-  };
-  forecasts.forEach((f) => { f.backtest.forEach(add); f.horizon.forEach(add); });
+  const actualByMonth = new Map();
+  const demandProducts = new Map(); // month -> product ids with demand that month
+  for (const r of actualRows) {
+    const { month } = r._id;
+    actualByMonth.set(month, (actualByMonth.get(month) ?? 0) + r.units);
+    if (r.units > 0) {
+      if (!demandProducts.has(month)) demandProducts.set(month, new Set());
+      demandProducts.get(month).add(String(r._id.product));
+    }
+  }
 
-  const fullyCovered = (key, month, fromDay = 1) => {
-    const days = coveredDays.get(key);
-    if (!days) return false;
-    for (let d = fromDay; d <= daysInMonth(month); d += 1) if (!days.has(d)) return false;
+  const bucket = () => ({ sum: 0, days: new Set() });
+  const backtest = new Map(); // "product|month" -> bucket
+  const horizon = new Map(); // month -> bucket (all products)
+  for (const fc of forecasts) {
+    const pid = String(fc.product);
+    for (const p of fc.backtest) {
+      const k = `${pid}|${monthKey(p.date)}`;
+      if (!backtest.has(k)) backtest.set(k, bucket());
+      backtest.get(k).sum += p.predicted;
+      backtest.get(k).days.add(p.date.getUTCDate());
+    }
+    for (const p of fc.horizon) {
+      if (p.date < today) continue;
+      const k = monthKey(p.date);
+      if (!horizon.has(k)) horizon.set(k, bucket());
+      horizon.get(k).sum += p.predicted;
+      horizon.get(k).days.add(p.date.getUTCDate());
+    }
+  }
+
+  const covers = (b, month, fromDay = 1) => {
+    if (!b) return false;
+    for (let d = fromDay; d <= daysInMonth(month); d += 1) if (!b.days.has(d)) return false;
     return true;
+  };
+
+  const pastPrediction = (key, month) => {
+    const full = forecasts
+      .map((fc) => backtest.get(`${fc.product}|${key}`))
+      .filter((b) => covers(b, month));
+    if (!full.length) return null;
+    // Every product that had demand must have been backtested, or the comparison is not like for like.
+    for (const pid of demandProducts.get(key) ?? []) if (!covers(backtest.get(`${pid}|${key}`), month)) return null;
+    return Math.round(full.reduce((s, b) => s + b.sum, 0));
   };
 
   const actual = keys.map((k, i) => (i < 6 ? Math.round(actualByMonth.get(k) ?? 0) : null));
   const predicted = keys.map((k, i) => {
-    if (k === currentKey) {
-      // Current month: what has already happened plus the forecast for the remaining days.
-      if (!fullyCovered(k, months[i], today.getUTCDate())) return null;
-      return Math.round((actualByMonth.get(k) ?? 0) + (predictedSum.get(k) ?? 0));
+    if (i < 6) return pastPrediction(k, months[i]);
+    if (i === 6) {
+      return covers(horizon.get(k), months[i], today.getUTCDate())
+        ? Math.round((actualByMonth.get(k) ?? 0) + horizon.get(k).sum)
+        : null;
     }
-    return fullyCovered(k, months[i]) ? Math.round(predictedSum.get(k)) : null;
+    return covers(horizon.get(k), months[i]) ? Math.round(horizon.get(k).sum) : null;
   });
 
   return { labels: months.map(monthLabel), actual, predicted };
