@@ -7,6 +7,8 @@ import { requireAuth } from './middleware/auth.js';
 import { errorHandler, notFound } from './middleware/error.js';
 import authRoutes from './routes/auth.js';
 import productRoutes from './routes/products.js';
+import supplierRoutes from './routes/suppliers.js';
+import purchaseOrderRoutes from './routes/purchaseOrders.js';
 
 export function createApp() {
   const app = express();
@@ -20,6 +22,8 @@ export function createApp() {
 
   app.use('/api', requireAuth);
   app.use('/api/products', productRoutes);
+  app.use('/api/suppliers', supplierRoutes);
+  app.use('/api/purchase-orders', purchaseOrderRoutes);
 
   app.use(notFound);
   app.use(errorHandler);
