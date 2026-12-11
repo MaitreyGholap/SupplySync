@@ -1,98 +1,55 @@
-import { products } from '../data/products';
-import { suppliers } from '../data/suppliers';
-import { alerts } from '../data/alerts';
-import {
-  monthlyTrends,
-  categoryBreakdown,
-  demandForecast,
-  topMovingProducts,
-  turnoverByCategory,
-  operationalKPIs,
-} from '../data/analytics';
+import { authService, API_BASE } from './auth';
 
-const delay = () => new Promise((r) => setTimeout(r, 200 + Math.random() * 400));
+async function request(path, { method = 'GET', body } = {}) {
+  const headers = { Authorization: `Bearer ${authService.getToken()}` };
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
 
-let localProducts = [...products];
-let localSuppliers = [...suppliers];
-let localAlerts = [...alerts];
+  let res;
+  try {
+    res = await fetch(`${API_BASE}/api${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  } catch {
+    throw new Error('Cannot reach the SupplySync server. Is it running?');
+  }
+
+  if (res.status === 401) {
+    // Expired or invalid session: start over at the login page.
+    authService.logout();
+    if (window.location.pathname !== '/login') window.location.assign('/login');
+    throw new Error('Session expired, please log in again');
+  }
+
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+  return data;
+}
 
 export const api = {
   // Dashboard
-  getDashboard: async () => {
-    await delay();
-    return {
-      totalProducts: localProducts.length,
-      lowStock: localProducts.filter((p) => p.status === 'low').length,
-      outOfStock: localProducts.filter((p) => p.status === 'out').length,
-      overstock: localProducts.filter((p) => p.status === 'overstock').length,
-      totalValue: localProducts.reduce((s, p) => s + p.price * p.quantity, 0),
-      recentAlerts: localAlerts.slice(0, 5),
-      topMoving: topMovingProducts,
-      categoryBreakdown,
-      monthlyTrends,
-    };
-  },
+  getDashboard: () => request('/dashboard'),
 
   // Products
-  getProducts: async () => {
-    await delay();
-    return [...localProducts];
-  },
-  addProduct: async (product) => {
-    await delay();
-    const newProduct = { ...product, id: localProducts.length + 1 };
-    localProducts.push(newProduct);
-    return newProduct;
-  },
-  updateProduct: async (id, updates) => {
-    await delay();
-    localProducts = localProducts.map((p) => (p.id === id ? { ...p, ...updates } : p));
-    return localProducts.find((p) => p.id === id);
-  },
-  deleteProduct: async (id) => {
-    await delay();
-    localProducts = localProducts.filter((p) => p.id !== id);
-    return { success: true };
-  },
+  getProducts: () => request('/products'),
+  addProduct: (product) => request('/products', { method: 'POST', body: product }),
+  updateProduct: (id, updates) => request(`/products/${id}`, { method: 'PUT', body: updates }),
+  deleteProduct: (id) => request(`/products/${id}`, { method: 'DELETE' }),
+  recordMovement: (id, movement) => request(`/products/${id}/movements`, { method: 'POST', body: movement }),
 
   // Suppliers
-  getSuppliers: async () => {
-    await delay();
-    return [...localSuppliers];
-  },
-  addSupplier: async (supplier) => {
-    await delay();
-    const newSupplier = { ...supplier, id: localSuppliers.length + 1 };
-    localSuppliers.push(newSupplier);
-    return newSupplier;
-  },
-  updateSupplier: async (id, updates) => {
-    await delay();
-    localSuppliers = localSuppliers.map((s) => (s.id === id ? { ...s, ...updates } : s));
-    return localSuppliers.find((s) => s.id === id);
-  },
+  getSuppliers: () => request('/suppliers'),
+  addSupplier: (supplier) => request('/suppliers', { method: 'POST', body: supplier }),
+  updateSupplier: (id, updates) => request(`/suppliers/${id}`, { method: 'PUT', body: updates }),
+
+  // Purchase orders
+  getPurchaseOrders: (params = {}) => request(`/purchase-orders?${new URLSearchParams(params)}`),
+  createPurchaseOrder: (order) => request('/purchase-orders', { method: 'POST', body: order }),
+  receivePurchaseOrder: (id) => request(`/purchase-orders/${id}/receive`, { method: 'PATCH' }),
 
   // Alerts
-  getAlerts: async () => {
-    await delay();
-    return [...localAlerts];
-  },
-  markAlertRead: async (id) => {
-    await delay();
-    localAlerts = localAlerts.map((a) => (a.id === id ? { ...a, isRead: true } : a));
-    return { success: true };
-  },
+  getAlerts: () => request('/alerts'),
+  markAlertRead: (id) => request(`/alerts/${id}/read`, { method: 'PATCH' }),
 
-  // Analytics
-  getAnalytics: async () => {
-    await delay();
-    return {
-      monthlyTrends,
-      categoryBreakdown,
-      demandForecast,
-      topMovingProducts,
-      turnoverByCategory,
-      operationalKPIs,
-    };
-  },
+  // Analytics & forecasting
+  getAnalytics: () => request('/analytics'),
+  getForecast: (productId) => request(`/forecasts/${productId}`),
+  runForecasts: () => request('/forecasts/run', { method: 'POST' }),
 };

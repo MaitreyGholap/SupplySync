@@ -36,19 +36,27 @@ export default function InventoryPage() {
 
   const handleDelete = async (id) => {
     if (window.confirm('Are you sure you want to delete this product?')) {
-      await api.deleteProduct(id);
-      refetch();
+      try {
+        await api.deleteProduct(id);
+        refetch();
+      } catch (err) {
+        window.alert(err.message);
+      }
     }
   };
 
   const handleSave = async (productData) => {
-    if (editingProduct) {
-      await api.updateProduct(editingProduct.id, productData);
-    } else {
-      await api.addProduct(productData);
+    try {
+      if (editingProduct) {
+        await api.updateProduct(editingProduct.id, productData);
+      } else {
+        await api.addProduct(productData);
+      }
+      setIsModalOpen(false);
+      refetch();
+    } catch (err) {
+      window.alert(err.message);
     }
-    setIsModalOpen(false);
-    refetch();
   };
 
   return (
