@@ -9,6 +9,8 @@ import authRoutes from './routes/auth.js';
 import productRoutes from './routes/products.js';
 import supplierRoutes from './routes/suppliers.js';
 import purchaseOrderRoutes from './routes/purchaseOrders.js';
+import alertRoutes from './routes/alerts.js';
+import forecastRoutes from './routes/forecasts.js';
 
 export function createApp() {
   const app = express();
@@ -24,6 +26,8 @@ export function createApp() {
   app.use('/api/products', productRoutes);
   app.use('/api/suppliers', supplierRoutes);
   app.use('/api/purchase-orders', purchaseOrderRoutes);
+  app.use('/api/alerts', alertRoutes);
+  app.use('/api/forecasts', forecastRoutes);
 
   app.use(notFound);
   app.use(errorHandler);

@@ -8,6 +8,7 @@ import { validate } from '../middleware/validate.js';
 import { asyncHandler, HttpError } from '../middleware/error.js';
 import { canWrite } from '../middleware/auth.js';
 import { refreshSupplierMetrics } from '../services/supplierMetrics.js';
+import { runAlertEngine } from '../services/alertEngine.js';
 
 const router = Router();
 const DAY_MS = 86_400_000;
@@ -74,6 +75,7 @@ router.patch(
     await Product.updateOne({ _id: order.product }, { $inc: { quantity: order.quantity }, $set: { lastRestocked: receivedAt } });
     await StockMovement.create({ product: order.product, type: 'in', quantity: order.quantity, date: receivedAt, reference: `PO ${order.id}` });
     await refreshSupplierMetrics(order.supplier);
+    await runAlertEngine();
     res.json(order.toJSON());
   }),
 );

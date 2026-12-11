@@ -8,6 +8,7 @@ import PurchaseOrder from '../models/PurchaseOrder.js';
 import { validate } from '../middleware/validate.js';
 import { asyncHandler, HttpError } from '../middleware/error.js';
 import { canWrite } from '../middleware/auth.js';
+import { runAlertEngine } from '../services/alertEngine.js';
 
 const router = Router();
 
@@ -81,6 +82,7 @@ router.put(
     product.set(toDoc(req.body));
     if (product.minStock > product.maxStock) throw new HttpError(400, rangeMessage.message);
     await product.save();
+    await runAlertEngine();
     res.json(product.toJSON());
   }),
 );
@@ -129,6 +131,7 @@ router.post(
     if (!product) throw new HttpError(400, 'Not enough stock for this movement');
 
     const movement = await StockMovement.create({ product: product._id, type, quantity, reference });
+    await runAlertEngine();
     res.status(201).json({ product: product.toJSON(), movement: movement.toJSON() });
   }),
 );
